@@ -24,7 +24,7 @@ function buildCategoryIndex(groups, cats) {
   return { rankById, catById };
 }
 
-function sortStockEntriesForMessage(entries, groups, cats) {
+function sortStockEntriesForMessage(entries, groups, cats, unitTextFn) {
   const { rankById, catById } = buildCategoryIndex(groups, cats);
 
   return (entries || [])
@@ -33,10 +33,22 @@ function sortStockEntriesForMessage(entries, groups, cats) {
       const cat = catById.get(item.cat) || null;
       const group = cat && groups ? groups[cat.group] : null;
       const catRank = cat && rankById.has(cat.id) ? rankById.get(cat.id) : Infinity;
+      const qty =
+        typeof entry.qty === 'number' && Number.isFinite(entry.qty) && entry.qty > 0
+          ? entry.qty
+          : null;
+      const unitLabel =
+        qty != null
+          ? typeof unitTextFn === 'function'
+            ? unitTextFn(qty, item.unit)
+            : item.unit || ''
+          : '';
 
       return {
         name: item.name || '',
         note: entry.note || '',
+        qty,
+        unitLabel,
         catId: cat ? cat.id : '__other__',
         category: cat ? cat.name : 'Other',
         group: group ? group.name : '',
@@ -75,7 +87,7 @@ function getAllNameCounts(entries) {
   return nameCounts;
 }
 
-function formatStockSection(title, list, allNameCounts) {
+function formatStockSection(title, list, allNameCounts, includeQty) {
   const { groupsByCatName, nameCounts } = getSectionCollisionMaps(list, allNameCounts);
   let text = `*${title} (${list.length})*\n`;
   let lastHeader = null;
@@ -96,7 +108,16 @@ function formatStockSection(title, list, allNameCounts) {
     }
 
     const cleanName = waClean(entry.name);
-    text += `${index + 1}. ${cleanName}\n`;
+    const hasQty =
+      includeQty &&
+      typeof entry.qty === 'number' &&
+      Number.isFinite(entry.qty) &&
+      entry.qty > 0;
+    const cleanUnit = hasQty ? waClean(entry.unitLabel) : '';
+    const qtySuffix = hasQty
+      ? ` — *${entry.qty}${cleanUnit ? ' ' + cleanUnit : ''} left*`
+      : '';
+    text += `${index + 1}. ${cleanName}${qtySuffix}\n`;
 
     const cleanPack = waClean(entry.packSize);
     if ((nameCounts.get(cleanName.toLowerCase()) || 0) > 1 && cleanPack) {
@@ -134,7 +155,7 @@ function formatStockMessage(options) {
   const allNameCounts = getAllNameCounts(out.concat(low));
 
   if (out.length) {
-    text += `\n${formatStockSection('86 — OUT', out, allNameCounts)}`;
+    text += `\n${formatStockSection('86 — OUT', out, allNameCounts, false)}`;
   }
 
   if (out.length && low.length) {
@@ -142,7 +163,7 @@ function formatStockMessage(options) {
   }
 
   if (low.length) {
-    text += `\n${formatStockSection('85 — RUNNING LOW', low, allNameCounts)}`;
+    text += `\n${formatStockSection('85 — RUNNING LOW', low, allNameCounts, true)}`;
   }
 
   return text.trimEnd();

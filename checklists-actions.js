@@ -93,16 +93,27 @@ function clAckDialog(run) {
 }
 
 function clStockResults() {
-  const query = norm(($('clItemQ') && $('clItemQ').value) || '');
+  const raw = ($('clItemQ') && $('clItemQ').value) || '';
+  const query = norm(raw);
   if (!query) return '<p class="av-empty">Type an item name.</p>';
-  const hits = ITEMS.filter(i => norm(i.name).includes(query)).slice(0, 8);
+  const hits = typeof filterStockSearchItems === 'function'
+    ? filterStockSearchItems(ITEMS, raw, GROUPS, CATS, 8)
+    : ITEMS.filter(i => norm(i.name).includes(query)).slice(0, 8);
   if (!hits.length) return '<p class="av-empty">No matching item.</p>';
-  return hits.map(i => `<button type="button" class="cl-pick" data-clact="pickitem" data-item="${esc(i.id)}"><b>${esc(i.name)}</b><small>${esc(cat(i.cat) ? cat(i.cat).name : '')}</small></button>`).join('');
+  return hits.map(i => {
+    const meta = typeof formatStockItemMeta === 'function'
+      ? formatStockItemMeta(i, GROUPS, CATS).label
+      : (cat(i.cat) ? cat(i.cat).name : '');
+    return `<button type="button" class="cl-pick" data-clact="pickitem" data-item="${esc(i.id)}"><b>${esc(i.name)}</b><small>${esc(meta)}</small></button>`;
+  }).join('');
 }
 
 function clStockItem(item) {
   const run = clRunById(CL.stock.runId), added = clAddedFor(run, CL.stock), av = db.availability[item.id], qty = line(item.id).qty;
-  const now = av ? (av.status === '86' ? '86 Out' : '85 Low') : 'In stock';
+  const rem = av && av.status === '85' && av.qty != null && typeof formatRemainingLabel === 'function'
+    ? formatRemainingLabel(av.qty, item.unit, unitText)
+    : '';
+  const now = av ? (av.status === '86' ? '86 Out' : (rem ? `85 Low (${rem})` : '85 Low')) : 'In stock';
   const add = added
     ? `<p class="hint">Already added ${esc(added.qty)} to the order draft for this task.</p>`
     : `<div class="cl-addrow"><input id="clAddQty" inputmode="decimal" value="1" aria-label="Quantity to add"><button type="button" class="primary" data-clact="addorder">Add to order draft</button></div>`;
@@ -287,8 +298,16 @@ function clMark(ds) {
   const id = CL.stock && CL.stock.itemId;
   if (!byId[id]) return;
   if (!clCanSave()) return clError('Changes cannot be saved right now.');
-  avApply(id, ds.st, null);
-  notify(avMsg(id, ds.st));
+  const prev = avApply(id, ds.st, null);
+  notify(avMsg(id, ds.st), {
+    label: 'Undo',
+    fn: () => {
+      if (prev) db.availability[id] = prev;
+      else delete db.availability[id];
+      save();
+      clStockRefresh();
+    }
+  });
   clStockRefresh();
 }
 
